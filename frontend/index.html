@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Organization Dashboard</title>
+  <style>
+    body{font-family:system-ui,sans-serif;background:#f4f6f9;margin:0;color:#1e293b}
+    header{background:#0f172a;color:#fff;padding:14px 24px;display:flex;justify-content:space-between;align-items:center}
+    .box{max-width:940px;margin:24px auto;background:#fff;padding:22px;border-radius:8px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+    input,button{padding:9px 12px;margin:4px 0;border-radius:6px;border:1px solid #cbd5e1;font-size:14px}
+    button{background:#2563eb;color:#fff;border:none;cursor:pointer;font-weight:600}
+    button:hover{background:#1d4ed8}
+    table{width:100%;border-collapse:collapse;margin-top:14px}
+    th,td{padding:10px;border-bottom:1px solid #e2e8f0;text-align:left;font-size:14px}
+    pre{background:#0f172a;color:#e2e8f0;padding:12px;border-radius:6px;overflow-x:auto}
+    .hidden{display:none}
+  </style>
+</head>
+<body>
+  <header>
+    <strong>AI Knowledge &amp; Decision SaaS</strong>
+    <button id="logoutBtn" class="hidden" onclick="logout()">Logout</button>
+  </header>
+
+  <div class="box" id="authBox" style="max-width:440px;">
+    <h2 id="authTitle">Organization Login</h2>
+    <input id="orgName" class="hidden" placeholder="Organization Name" style="width:100%;box-sizing:border-box;" />
+    <input id="email" placeholder="Email" style="width:100%;box-sizing:border-box;" />
+    <input id="password" type="password" placeholder="Password" style="width:100%;box-sizing:border-box;" />
+    <button onclick="auth()" style="width:100%;margin-top:8px;">Submit</button>
+    <p style="font-size:13px;"><a href="#" onclick="toggleMode()">Switch Login / Register</a></p>
+    <p style="font-size:12px;color:#64748b;">Demo logins: <code>admin@apexuni.edu</code> / <code>pass123</code> or <code>hr@novatech.io</code> / <code>pass123</code></p>
+  </div>
+
+  <div class="box hidden" id="dashBox">
+    <h2 id="orgHeading"></h2>
+    <p>Questions Asked: <b id="sTotal">0</b> | Answered: <b id="sAns">0</b> | No Knowledge: <b id="sUnans">0</b></p>
+    <p>
+      Assistant URL: <input id="chatUrl" style="width:55%;" readonly />
+      <button onclick="openChat()">Open Chat</button>
+      <button onclick="openEmbed()">Embed Demo</button>
+      <button onclick="regenToken()">New Token</button>
+    </p>
+    <pre id="embedSnippet"></pre>
+    <h3>Upload PDF (Max 10 docs, 20 pages, 10 MB)</h3>
+    <input type="file" id="pdfFile" accept=".pdf" />
+    <button onclick="uploadPdf()">Upload</button>
+    <table>
+      <thead><tr><th>Filename</th><th>Pages</th><th>Action</th></tr></thead>
+      <tbody id="docsBody"></tbody>
+    </table>
+  </div>
+
+<script>
+let reg = false, jwt = localStorage.getItem("jwt"), curToken = "";
+function toggleMode() {
+  reg = !reg;
+  document.getElementById("authTitle").innerText = reg ? "Register Organization" : "Organization Login";
+  document.getElementById("orgName").classList.toggle("hidden", !reg);
+}
+async function auth() {
+  const res = await fetch(reg ? "/api/auth/register" : "/api/auth/login", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({name: orgName.value, email: email.value, password: password.value})
+  });
+  const d = await res.json();
+  if (!res.ok) return alert(d.detail || "Auth error");
+  localStorage.setItem("jwt", d.access_token);
+  jwt = d.access_token;
+  loadDash();
+}
+function logout() { localStorage.removeItem("jwt"); location.reload(); }
+async function loadDash() {
+  const res = await fetch("/api/org/dashboard", {headers: {"Authorization": "Bearer " + jwt}});
+  if (!res.ok) return logout();
+  const d = await res.json();
+  authBox.classList.add("hidden");
+  dashBox.classList.remove("hidden");
+  logoutBtn.classList.remove("hidden");
+  orgHeading.innerText = d.organization.name;
+  sTotal.innerText = d.usage.total_questions;
+  sAns.innerText = d.usage.answered;
+  sUnans.innerText = d.usage.unanswered;
+  curToken = d.organization.assistant_token;
+  const u = `${location.origin}/chat?token=${curToken}`;
+  chatUrl.value = u;
+  embedSnippet.innerText = `<iframe src="${u}" width="400" height="560" style="border:1px solid #cbd5e1;border-radius:10px;"></iframe>`;
+  docsBody.innerHTML = d.documents.map(x => `<tr><td>${x.filename}</td><td>${x.page_count}</td><td><button onclick="delDoc(${x.id})">Delete</button></td></tr>`).join("");
+}
+async function uploadPdf() {
+  if (!pdfFile.files.length) return alert("Choose a PDF first.");
+  const fd = new FormData();
+  fd.append("file", pdfFile.files[0]);
+  const r = await fetch("/api/kb/upload", {method: "POST", headers: {"Authorization": "Bearer " + jwt}, body: fd});
+  const d = await r.json();
+  if (!r.ok) return alert(d.detail || "Upload failed");
+  pdfFile.value = "";
+  loadDash();
+}
+async function delDoc(id) {
+  await fetch("/api/kb/documents/" + id, {method: "DELETE", headers: {"Authorization": "Bearer " + jwt}});
+  loadDash();
+}
+async function regenToken() {
+  await fetch("/api/org/regenerate-token", {method: "POST", headers: {"Authorization": "Bearer " + jwt}});
+  loadDash();
+}
+function openChat() { window.open(`/chat?token=${curToken}`, "_blank"); }
+function openEmbed() { window.open(`/external-demo?token=${curToken}`, "_blank"); }
+if (jwt) loadDash();
+</script>
+</body>
+</html>
